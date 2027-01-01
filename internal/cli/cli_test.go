@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"calil-cli/internal/calil"
+	"calil-cli/internal/config"
 )
 
 type sampleAPI struct {}
@@ -63,7 +65,8 @@ func TestNoHoldingsVsFailure(t *testing.T) {
 
 func TestMissingKey(t *testing.T) {
 	var stderr bytes.Buffer
-	code := Run(context.Background(),[]string{"libraries","--pref","長崎県"},io.Discard,&stderr,func(string) string { return "" })
+	store := config.New(filepath.Join(t.TempDir(), "calil-cli", "config.json"))
+	code := run(context.Background(), []string{"libraries", "--pref", "長崎県"}, nil, io.Discard, &stderr, func(string) string { return "" }, func() (config.Store, error) { return store, nil }, nil)
 	if code != 1 || !strings.Contains(stderr.String(),"CALIL_API_KEY") {
 		t.Fatalf("code=%d stderr=%s",code,stderr.String())
 	}
@@ -112,7 +115,7 @@ func TestSelectedFields(t *testing.T) {
 
 func TestInvalidSelectedFields(t *testing.T) {
 	for _, fields := range []string{"", "name,", "status"} {
-		code := Run(context.Background(), []string{"libraries", "--pref", "長崎県", "--fields", fields}, io.Discard, io.Discard, func(string) string {
+		code := Run(context.Background(), []string{"libraries", "--pref", "長崎県", "--fields", fields}, nil, io.Discard, io.Discard, func(string) string {
 			t.Fatal("field validation must run before reading the API key")
 			return ""
 		})

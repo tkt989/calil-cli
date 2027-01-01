@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"calil-cli/internal/calil"
+	"calil-cli/internal/config"
 	"calil-cli/internal/quota"
 )
 
@@ -24,12 +25,15 @@ const usage = `Usage:
   calil libraries --system SYSTEM_ID
   calil search ISBN --pref 東京都 [--city 千代田区]
   calil search ISBN --system SYSTEM_ID
+  calil config set api-key
+  calil config unset api-key
+  calil config status
 
 Options:
   --fields    出力する項目をカンマ区切りで指定
   --help      ヘルプ
   --version   バージョン
-APIキーは環境変数 CALIL_API_KEY に設定してください。
+APIキーは calil config set api-key または環境変数 CALIL_API_KEY で設定してください。
 `
 
 type API interface {
@@ -168,7 +172,11 @@ func parse(args []string, stderr io.Writer) (options, error) {
 	return o, nil
 }
 
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
+	return run(ctx, args, stdin, stdout, stderr, getenv, config.Default, newAPI)
+}
+
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, openStore func() (config.Store, error), makeAPI func(string) (API, error)) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
 		fmt.Fprint(stdout, usage)
 		return 0
@@ -176,6 +184,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	if args[0] == "--version" {
 		fmt.Fprintln(stdout, "calil-cli 0.1.0")
 		return 0
+	}
+	if args[0] == "config" {
+		return runConfig(ctx, args[1:], stdin, stdout, stderr, getenv, openStore)
 	}
 	o, err := parse(args, stderr)
 	if errors.Is(err, flag.ErrHelp) {
@@ -185,17 +196,29 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 		fmt.Fprintln(stderr, "Error:", err)
 		return 2
 	}
-	key := strings.TrimSpace(getenv("CALIL_API_KEY"))
-	if key == "" {
-		fmt.Fprintln(stderr, "Error: set the CALIL_API_KEY environment variable to your API key")
-		return 1
-	}
-	limiter, err := quota.New(key)
+	key, _, err := config.Resolve(getenv("CALIL_API_KEY"), openStore)
 	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 1
 	}
-	return execute(ctx, o, calil.New(key, limiter), stdout, stderr)
+	if key == "" {
+		fmt.Fprintln(stderr, "Error: run calil config set api-key or set the CALIL_API_KEY environment variable")
+		return 1
+	}
+	api, err := makeAPI(key)
+	if err != nil {
+		fmt.Fprintln(stderr, "Error:", err)
+		return 1
+	}
+	return execute(ctx, o, api, stdout, stderr)
+}
+
+func newAPI(key string) (API, error) {
+	limiter, err := quota.New(key)
+	if err != nil {
+		return nil, err
+	}
+	return calil.New(key, limiter), nil
 }
 
 func execute(ctx context.Context, o options, api API, stdout, stderr io.Writer) int {

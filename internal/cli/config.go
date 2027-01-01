@@ -1,0 +1,71 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+
+	"calil-cli/internal/config"
+)
+
+const configUsage = `Usage:
+  calil config set api-key    Register or update the API key
+  calil config unset api-key  Remove the saved API key
+  calil config status        Show whether an API key is configured
+`
+
+func runConfig(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, openStore func() (config.Store, error)) int {
+	fail := func(err error) int {
+		fmt.Fprintln(stderr, "Error:", err)
+		return 1
+	}
+	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help")) {
+		fmt.Fprint(stdout, configUsage)
+		return 0
+	}
+	if len(args) == 1 && args[0] == "status" {
+		_, source, err := config.Resolve(getenv("CALIL_API_KEY"), openStore)
+		if err != nil {
+			return fail(err)
+		}
+		status := struct {
+			Configured bool   `json:"api_key_configured"`
+			Source     string `json:"source"`
+		}{source != "none", source}
+		if err := encode(stdout, status); err != nil {
+			return fail(err)
+		}
+		return 0
+	}
+	if len(args) != 2 || args[1] != "api-key" || (args[0] != "set" && args[0] != "unset") {
+		// Do not echo invalid arguments: a user might have passed a key.
+		fmt.Fprintln(stderr, "Error: invalid config command. See calil config --help")
+		return 2
+	}
+	store, err := openStore()
+	if err != nil {
+		return fail(err)
+	}
+	if args[0] == "unset" {
+		if err := store.Unset(); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintln(stderr, "Saved API key removed.")
+		return 0
+	}
+	fmt.Fprintln(stderr, "Enter API key:")
+	scanner := bufio.NewScanner(stdin)
+	if !scanner.Scan() || scanner.Err() != nil {
+		return fail(errors.New("cannot read the API key"))
+	}
+	if ctx.Err() != nil {
+		return fail(ctx.Err())
+	}
+	if err := store.Set(scanner.Text()); err != nil {
+		return fail(err)
+	}
+	fmt.Fprintln(stderr, "API key saved successfully.")
+	return 0
+}
