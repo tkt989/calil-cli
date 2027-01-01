@@ -11,6 +11,8 @@ import (
 	"unicode"
 )
 
+const maxConfigSize = 64 * 1024
+
 type Store struct {
 	path string
 }
@@ -84,7 +86,7 @@ func (s Store) Load() (string, error) {
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
 		return "", errors.New("config file is accessible by other users")
 	}
-	if info.Size() > 64*1024 {
+	if info.Size() > maxConfigSize {
 		return "", errors.New("config file is too large")
 	}
 	data, err := os.ReadFile(s.path)
@@ -110,6 +112,14 @@ func (s Store) Set(key string) error {
 	if err != nil {
 		return err
 	}
+	data, err := json.MarshalIndent(settings{APIKey: key}, "", "  ")
+	if err != nil {
+		return errors.New("cannot encode the config")
+	}
+	data = append(data, '\n')
+	if len(data) > maxConfigSize {
+		return errors.New("config file is too large")
+	}
 	if err := s.checkDir(true); err != nil {
 		return err
 	}
@@ -117,11 +127,6 @@ func (s Store) Set(key string) error {
 	if _, err := s.Load(); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(settings{APIKey: key}, "", "  ")
-	if err != nil {
-		return errors.New("cannot encode the config")
-	}
-	data = append(data, '\n')
 	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".config-*")
 	if err != nil {
 		return errors.New("cannot create the config file")

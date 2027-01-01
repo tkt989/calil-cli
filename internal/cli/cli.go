@@ -172,11 +172,11 @@ func parse(args []string, stderr io.Writer) (options, error) {
 	return o, nil
 }
 
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string) int {
-	return run(ctx, args, stdout, stderr, getenv, config.Default, readAPIKey, newAPI)
+func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
+	return run(ctx, args, stdin, stdout, stderr, getenv, config.Default, newAPI)
 }
 
-func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, openStore func() (config.Store, error), readKey func() (string, error), makeAPI func(string) (API, error)) int {
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, openStore func() (config.Store, error), makeAPI func(string) (API, error)) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
 		fmt.Fprint(stdout, usage)
 		return 0
@@ -186,7 +186,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 		return 0
 	}
 	if args[0] == "config" {
-		return runConfig(ctx, args[1:], stdout, stderr, getenv, openStore, readKey)
+		return runConfig(ctx, args[1:], stdin, stdout, stderr, getenv, openStore)
 	}
 	o, err := parse(args, stderr)
 	if errors.Is(err, flag.ErrHelp) {

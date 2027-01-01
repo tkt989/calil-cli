@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,11 +23,10 @@ func TestConfigLifecycleAndSavedKey(t *testing.T) {
 		usedKey = key
 		return sampleAPI{}, nil
 	}
-	readKey := func() (string, error) { return "secret-test-key", nil }
 	invoke := func(args ...string) int {
 		out.Reset()
 		stderr.Reset()
-		code := run(context.Background(), args, &out, &stderr, getenv, open, readKey, makeAPI)
+		code := run(context.Background(), args, strings.NewReader("secret-test-key\n"), &out, &stderr, getenv, open, makeAPI)
 		if strings.Contains(out.String(), "secret-test-key") || strings.Contains(stderr.String(), "secret-test-key") {
 			t.Fatal("credential exposed")
 		}
@@ -72,5 +72,64 @@ func TestConfigLifecycleAndSavedKey(t *testing.T) {
 	}
 	if code := invoke("config", "set", "api-key", "secret-test-key"); code != 2 {
 		t.Fatal("accepted key in CLI argument")
+	}
+}
+
+func TestConfigSetInput(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  string
+		code  int
+	}{
+		{"line", "new-key\n", "new-key", 0},
+		{"EOF without newline", "new-key", "new-key", 0},
+		{"CRLF", "new-key\r\n", "new-key", 0},
+		{"first line only", "new-key\nignored\n", "new-key", 0},
+		{"empty line", "\n", "old-key", 1},
+		{"empty stdin", "", "old-key", 1},
+		{"whitespace only", "  \n", "old-key", 1},
+		{"oversized input", strings.Repeat("X", 64*1024), "old-key", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := config.New(filepath.Join(t.TempDir(), "calil-cli", "config.json"))
+			if err := store.Set("old-key"); err != nil {
+				t.Fatal(err)
+			}
+			var out, stderr bytes.Buffer
+			code := runConfig(context.Background(), []string{"set", "api-key"}, strings.NewReader(tc.input), &out, &stderr, func(string) string { return "" }, func() (config.Store, error) { return store, nil })
+			if code != tc.code {
+				t.Fatalf("exit code = %d, want %d", code, tc.code)
+			}
+			if got, err := store.Load(); err != nil || got != tc.want {
+				t.Fatal("unexpected saved key")
+			}
+			if out.Len() != 0 || strings.Contains(stderr.String(), "new-key") || strings.Contains(stderr.String(), "old-key") {
+				t.Fatal("key must not be printed by the CLI")
+			}
+		})
+	}
+}
+
+type failingInput struct{ partial string }
+
+func (r failingInput) Read(p []byte) (int, error) {
+	return copy(p, r.partial), errors.New("input failed")
+}
+
+func TestConfigInputError(t *testing.T) {
+	store := config.New(filepath.Join(t.TempDir(), "calil-cli", "config.json"))
+	if err := store.Set("old-key"); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []failingInput{{}, {partial: "partial-key"}} {
+		var out, stderr bytes.Buffer
+		code := runConfig(context.Background(), []string{"set", "api-key"}, input, &out, &stderr, func(string) string { return "" }, func() (config.Store, error) { return store, nil })
+		if code != 1 {
+			t.Fatalf("exit code = %d, want 1", code)
+		}
+		if got, err := store.Load(); err != nil || got != "old-key" {
+			t.Fatal("failed input must not replace the saved key")
+		}
 	}
 }

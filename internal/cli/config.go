@@ -1,15 +1,13 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"calil-cli/internal/config"
-
-	"golang.org/x/term"
 )
 
 const configUsage = `Usage:
@@ -18,21 +16,7 @@ const configUsage = `Usage:
   calil config status        Show whether an API key is configured
 `
 
-// Fail closed for non-terminal stdin, rather than falling back to an
-// echoed prompt or accepting credentials in command-line arguments.
-func readAPIKey() (string, error) {
-	fd := int(os.Stdin.Fd())
-	if !term.IsTerminal(fd) {
-		return "", errors.New("API key input requires an interactive terminal")
-	}
-	key, err := term.ReadPassword(fd)
-	if err != nil {
-		return "", errors.New("cannot read the API key")
-	}
-	return string(key), nil
-}
-
-func runConfig(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, openStore func() (config.Store, error), readKey func() (string, error)) int {
+func runConfig(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, openStore func() (config.Store, error)) int {
 	fail := func(err error) int {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 1
@@ -71,16 +55,15 @@ func runConfig(ctx context.Context, args []string, stdout, stderr io.Writer, get
 		fmt.Fprintln(stderr, "Saved API key removed.")
 		return 0
 	}
-	fmt.Fprint(stderr, "Enter API key: ")
-	key, err := readKey()
-	fmt.Fprintln(stderr)
+	fmt.Fprintln(stderr, "Enter API key:")
+	scanner := bufio.NewScanner(stdin)
+	if !scanner.Scan() || scanner.Err() != nil {
+		return fail(errors.New("cannot read the API key"))
+	}
 	if ctx.Err() != nil {
 		return fail(ctx.Err())
 	}
-	if err != nil {
-		return fail(err)
-	}
-	if err := store.Set(key); err != nil {
+	if err := store.Set(scanner.Text()); err != nil {
 		return fail(err)
 	}
 	fmt.Fprintln(stderr, "API key saved successfully.")

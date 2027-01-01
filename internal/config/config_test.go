@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -109,5 +110,19 @@ func TestInsecureConfigPermissions(t *testing.T) {
 	}
 	if _, err := store.Load(); err == nil {
 		t.Fatal("insecure config accepted")
+	}
+}
+
+func TestRejectOversizedConfig(t *testing.T) {
+	store := New(filepath.Join(t.TempDir(), "calil-cli", "config.json"))
+	if err := store.Set("old-key"); err != nil {
+		t.Fatal(err)
+	}
+	// The input itself fits a scanner token but the encoded JSON does not.
+	if err := store.Set(strings.Repeat("x", maxConfigSize-1)); err == nil {
+		t.Fatal("oversized config accepted")
+	}
+	if got, err := store.Load(); err != nil || got != "old-key" {
+		t.Fatal("oversized input replaced the saved key")
 	}
 }

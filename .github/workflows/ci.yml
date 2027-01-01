@@ -24,6 +24,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go }}
+          cache: false
       - run: go test ./...
       - run: go vet ./...
       - run: go build ./cmd/calil

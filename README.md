@@ -16,8 +16,14 @@ go build -o bin/ ./cmd/calil
 ./bin/calil config set api-key
 ```
 
-対話端末でAPIキーを入力します（入力は画面に表示されません）。
+標準入力の1行目からAPIキーを読み取ります。対話端末では入力内容が画面に表示される場合があるため、画面共有中などは注意してください。
 登録時のAPI通信は行いません。再度実行すると保存済みのキーを更新します。
+
+パイプ入力も利用できます（既に環境変数に設定済みのキーを保存する例）。
+
+```sh
+printf '%s\n' "$CALIL_API_KEY" | ./bin/calil config set api-key
+```
 
 ```sh
 ./bin/calil config status        # 設定状況（キー自体は出力しない）
