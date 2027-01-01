@@ -10,11 +10,48 @@ go build -o bin/ ./cmd/calil
 ```
 
 [APIダッシュボード](https://calil.jp/api/dashboard/)で自分のAPIキーを取得します。
-環境変数 `CALIL_API_KEY` として設定してください。
+一度登録すると、それ以降は環境変数を設定せずに使用できます。
+
+```sh
+./bin/calil config set api-key
+```
+
+対話端末でAPIキーを入力します（入力は画面に表示されません）。
+登録時のAPI通信は行いません。再度実行すると保存済みのキーを更新します。
+
+```sh
+./bin/calil config status        # 設定状況（キー自体は出力しない）
+./bin/calil config unset api-key # 保存したキーを削除
+```
+
+`config status` のレスポンス例:
+
+```json
+{
+  "api_key_configured": true,
+  "source": "config"
+}
+```
+
+`source` は `env`、`config`、`none` のいずれかです。
+従来どおり環境変数 `CALIL_API_KEY` も使用できます。環境変数が空でなければ保存済みのキーより優先され、削除コマンドは環境変数には影響しません。
 
 ```sh
 export CALIL_API_KEY="YOUR_API_KEY"
 ```
+
+### 設定ファイル
+
+Go の `os.UserConfigDir()` に従って `calil-cli/config.json` に保存します。
+
+| OS | 標準の保存先 |
+| --- | --- |
+| macOS | `~/Library/Application Support/calil-cli/config.json` |
+| Linux | `$XDG_CONFIG_HOME/calil-cli/config.json`（未設定時は `~/.config/calil-cli/config.json`） |
+| Windows | `%AppData%\\calil-cli\\config.json` |
+
+ファイルにはAPIキーを平文で保存します。macOS/Linuxではディレクトリを `0700`、ファイルを `0600` に設定し、Windowsではユーザーの設定ディレクトリのアクセス権に依存します。暗号化やキーチェーンは使用しません。設定ファイルを共有したりGitに追加したりしないでください（キーは利用者自身が取得・管理してください）。
+設定ファイルが破損した場合は `config unset api-key` でリセットしてから再登録してください。
 
 ## 図書館を探す
 
